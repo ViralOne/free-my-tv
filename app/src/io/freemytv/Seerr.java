@@ -25,7 +25,12 @@ final class Seerr {
     private static final int MEDIA_PENDING = 2;
 
     static boolean configured() {
-        return !URL_BASE.isEmpty() && !Config.JELLYSEERR_KEY.trim().isEmpty();
+        return !URL_BASE.isEmpty() && !key().isEmpty();
+    }
+
+    /** The API key, sent to the TV with tools/send_key.py (never in the APK, where any app on the TV could read it). */
+    private static String key() {
+        return Secrets.kept(App.context(), Secrets.JELLYSEERR_KEY);
     }
 
     /** What OK would request: the body for /api/v1/request and a sentence saying it, or why it can't. */
@@ -94,7 +99,7 @@ final class Seerr {
         c.setReadTimeout(20000);
         c.setRequestMethod(method);
         c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("X-Api-Key", Config.JELLYSEERR_KEY.trim());
+        c.setRequestProperty("X-Api-Key", key());
         try {
             if (body != null) {
                 c.setDoOutput(true);

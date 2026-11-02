@@ -30,10 +30,30 @@ public class Secrets extends ContentProvider {
     /** adb's shell (Process.SHELL_UID, which the SDK only names from Android 10). */
     private static final int SHELL_UID = 2000;
     static final String IMMICH_KEY = "immich_api_key", HOME_ASSISTANT_TOKEN = "home_assistant_token";
-    private static final List<String> NAMES = Arrays.asList(IMMICH_KEY, HOME_ASSISTANT_TOKEN);
+    static final String JELLYFIN_KEY = "jellyfin_key", HIKARI_TOKEN = "hikari_token", JELLYSEERR_KEY = "jellyseerr_key";
+    private static final List<String> NAMES = Arrays.asList(IMMICH_KEY, HOME_ASSISTANT_TOKEN, JELLYFIN_KEY, HIKARI_TOKEN, JELLYSEERR_KEY);
 
     private static File file(Context c, String name) {
         return new File(new File(c.getFilesDir(), "secrets"), name);
+    }
+
+    private static final java.util.Map<String, String> KEPT = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, Long> KEPT_AT = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * get(), read again at most every 10 s: for the checks asked often (whether a server's tab shows), so a key sent or
+     * taken away while the home screen runs counts soon without a file read on every call.
+     */
+    static String kept(Context c, String name) {
+        long now = android.os.SystemClock.uptimeMillis();
+        Long at = KEPT_AT.get(name);
+        String v = KEPT.get(name);
+        if (v == null || at == null || now - at > 10_000) {
+            v = get(c, name);
+            KEPT.put(name, v);
+            KEPT_AT.put(name, now);
+        }
+        return v;
     }
 
     /** The key sent for `name`, or "" (none yet). A small file read: callers keep it rather than ask every frame. */

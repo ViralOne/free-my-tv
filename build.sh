@@ -101,7 +101,7 @@ lan_server hikari_url
 lan_server jellyseerr_url
 # Keys that would let another app on the TV into the user's own servers stay out of the APK: tools/send_key.py sends
 # them to the TV (Secrets).
-for key in immich_api_key home_assistant_token; do
+for key in immich_api_key home_assistant_token jellyfin_key hikari_token jellyseerr_key; do
   if [ -n "$(prop "$key" '')" ]; then
     echo "config.properties: $key isn't built into the app (any app on the TV could read it there)." >&2
     echo "Send it to the TV instead (python3 tools/send_key.py <TV IP> $key), then remove it here." >&2
@@ -139,12 +139,9 @@ final class Config {
     static final boolean DISABLE_ASSISTANT = $ASSIST;
     static final boolean SHOW_CRYPTO = $CRYPTO;
     static final String JELLYFIN_URL = "$(prop jellyfin_url '' | sed 's:/*$::')";
-    static final String JELLYFIN_KEY = "$(prop jellyfin_key '')";
     static final String JELLYFIN_USER = "$(prop jellyfin_user '')";
     static final String HIKARI_URL = "$(prop hikari_url '' | sed 's:/*$::')";
-    static final String HIKARI_TOKEN = "$(prop hikari_token '')";
     static final String JELLYSEERR_URL = "$(prop jellyseerr_url '' | sed 's:/*$::')";
-    static final String JELLYSEERR_KEY = "$(prop jellyseerr_key '')";
     static final boolean HIDE_ANIMATION = $ANIMATION;
     static final boolean SCREENSAVER = $SAVER;   // false: the TV keeps its own
     static final boolean GENERIC = $GENERIC;   // built with --generic, as the APK on GitHub's releases (Updates)

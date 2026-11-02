@@ -15,6 +15,9 @@ arrived (never for the key itself). Android 9 and newer: adb's `content write` i
                    Home Assistant > your profile > Security > Long-lived access tokens (a user of its own that isn't an
                    administrator is safest). Checked against home_assistant_url first, when it's set, with what each of
                    home_assistant_entities becomes on the TV.
+  jellyfin_key     Jellyfin > Dashboard > API Keys. Checked against jellyfin_url first, with jellyfin_user.
+  hikari_token     Hikari > Settings > generate token. Checked against hikari_url first.
+  jellyseerr_key   Jellyseerr > Settings > General > API Key. Checked against jellyseerr_url first.
 """
 import getpass
 import json
@@ -28,7 +31,7 @@ import urllib.error
 import urllib.request
 
 URI = 'content://io.freemytv.secrets/'
-NAMES = ('immich_api_key', 'home_assistant_token')
+NAMES = ('immich_api_key', 'home_assistant_token', 'jellyfin_key', 'hikari_token', 'jellyseerr_key')
 SERIAL = []   # -s <ip>:5555 once connected, so a phone or another TV on adb doesn't get in the way
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -173,7 +176,42 @@ def check_home_assistant(token):
     return None
 
 
-CHECKS = {'immich_api_key': check_immich, 'home_assistant_token': check_home_assistant}
+def check_server(name, setting, path, headers, then=None):
+    """A check for one of your own servers: None if `path` answers with the key, else why not; skipped without an address."""
+    def check(key):
+        server = prop(setting).rstrip('/')
+        if not server:
+            return None
+        req = urllib.request.Request(server + path, headers={**headers(key), 'User-Agent': 'FreeMyTV'})
+        try:
+            with urllib.request.build_opener(NoRedirect).open(req, timeout=8) as r:
+                body = json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                return f'{name} refused this key.'
+            if 300 <= e.code < 400:
+                return f'{name} answered with a redirect ({e.code}): give {setting} the address it moves to.'
+            return f'{name} answered HTTP {e.code}.'
+        except Exception as e:
+            return f'Could not reach {server} from this computer ({e}). Send it anyway with --no-check.'
+        return then(body) if then else None
+    return check
+
+
+def jellyfin_user(users):
+    """The home screen shows jellyfin_user's list: say so now if the server has no such user."""
+    want = prop('jellyfin_user').lower()
+    names = [u.get('Name', '') for u in users] if isinstance(users, list) else []
+    if want and want not in (n.lower() for n in names):
+        return f'Jellyfin has no user "{prop("jellyfin_user")}" (it has {", ".join(names) or "none"}): fix jellyfin_user.'
+    return None
+
+
+CHECKS = {'immich_api_key': check_immich, 'home_assistant_token': check_home_assistant,
+          'jellyfin_key': check_server('Jellyfin', 'jellyfin_url', '/Users',
+                                       lambda k: {'Authorization': f'MediaBrowser Client="FreeMyTV", Token="{k}"'}, jellyfin_user),
+          'hikari_token': check_server('Hikari', 'hikari_url', '/api/discover', lambda k: {'Authorization': 'Bearer ' + k}),
+          'jellyseerr_key': check_server('Jellyseerr', 'jellyseerr_url', '/api/v1/auth/me', lambda k: {'X-Api-Key': k})}
 
 
 def main():

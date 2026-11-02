@@ -32,7 +32,12 @@ final class Jellyfin {
     private static volatile List<String> users = new ArrayList<>();
 
     static boolean configured() {
-        return !URL_BASE.isEmpty() && !Config.JELLYFIN_KEY.trim().isEmpty() && !Config.JELLYFIN_USER.trim().isEmpty();
+        return !URL_BASE.isEmpty() && !Config.JELLYFIN_USER.trim().isEmpty() && !key().isEmpty();
+    }
+
+    /** The API key, sent to the TV with tools/send_key.py (never in the APK, where any app on the TV could read it). */
+    private static String key() {
+        return Secrets.kept(App.context(), Secrets.JELLYFIN_KEY);
     }
 
     /** Resumable titles first (most recent first), then the next episodes of other shows. Runs off the UI thread. */
@@ -253,7 +258,7 @@ final class Jellyfin {
         c.setReadTimeout(10000);
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("Authorization", "MediaBrowser Client=\"Free My TV\", Device=\"TV\", DeviceId=\"freemytv\", "
-                + "Version=\"1\", Token=\"" + Config.JELLYFIN_KEY.trim() + "\"");
+                + "Version=\"1\", Token=\"" + key() + "\"");
         return c;
     }
 

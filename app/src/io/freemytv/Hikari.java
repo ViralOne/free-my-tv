@@ -32,7 +32,12 @@ final class Hikari {
     private static final String URL_BASE = Config.HIKARI_URL.trim();
 
     static boolean configured() {
-        return !URL_BASE.isEmpty() && !Config.HIKARI_TOKEN.trim().isEmpty();
+        return !URL_BASE.isEmpty() && !token().isEmpty();
+    }
+
+    /** The token, sent to the TV with tools/send_key.py (never in the APK, where any app on the TV could read it). */
+    private static String token() {
+        return Secrets.kept(App.context(), Secrets.HIKARI_TOKEN);
     }
 
     /** The group's name above its first card. */
@@ -291,7 +296,7 @@ final class Hikari {
         c.setConnectTimeout(5000);
         c.setReadTimeout(30000);    // Hikari builds the deck from several services; the first call can take a while
         c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("Authorization", "Bearer " + Config.HIKARI_TOKEN.trim());
+        c.setRequestProperty("Authorization", "Bearer " + token());
         return c;
     }
 
