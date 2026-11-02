@@ -16,7 +16,7 @@ import android.graphics.Shader;
  *  - the frosted version (192×108, heavily blurred) of the same image: the background of the frosted glass and of the
  *    bottom drawer;
  *  - the Liquid Glass version (480×270, lightly blurred): the photo shows through the shelf and the cards;
- *  - with forLight: the cards (the photo without scrims, cropped wide and tall, already at the focused card size) and
+ *  - with forLight: the card (the photo without scrims, cropped wide, already at the focused card size) and
  *    the frosted and glass versions blended with white (by day) and with near-black (at night).
  * Only what is needed gets built (with forLight, no full photo: the cards are lightweight, so all 9 for the three tabs
  * fit in memory, ready); the other fields stay null.
@@ -26,7 +26,7 @@ final class Backdrop {
     /** The UI's size against 1920×1080 (at most 1): nothing is built bigger than the screen can show. */
     private static final float UI_SCALE = uiScale();
     static final int W = ui(1920), H = ui(1080), FW = 192, FH = 108, GW = 480, GH = 270;
-    /** The cards at their focused size (1.05×): the wide one and the two tall ones. */
+    /** The card at its focused size (1.05×) and the narrow one (from the poster). */
     static final int WIDE_W = ui(1092), WIDE_H = ui(464), TALL_W = ui(336), TALL_H = ui(464);
 
     private static float uiScale() {
@@ -41,28 +41,26 @@ final class Backdrop {
     final Bitmap image;
     final int[] frost;      // heavily blurred (frosted glass, bottom drawer)
     final int[] glass;      // lightly blurred (Liquid Glass: the photo shows through the glass)
-    final Bitmap wide, tall;            // the photo on the cards
-    final BitmapShader wideShader, tallShader;   // theirs, for the rounded cards: they go away with the backdrop
+    final Bitmap wide;                  // the photo on the cards
+    final BitmapShader wideShader;      // its shader, for the rounded cards: it goes away with the backdrop
     final int[] light, lightGlass;     // by day: the frosted and glass versions, lightened
     final Bitmap lightImage;            // by day: the background (the lightened frosted version, scaled up on screen)
     final int[] nightFrost, nightGlass; // at night: frosted (the bottom drawer's frosted glass) and glass, darkened
     final Bitmap nightImage;            // at night: the background (the darkened frosted version)
 
-    private Backdrop(Bitmap image, int[] frost, int[] glass, Bitmap wide, Bitmap tall, int[] light, int[] lightGlass,
+    private Backdrop(Bitmap image, int[] frost, int[] glass, Bitmap wide, int[] light, int[] lightGlass,
                      int[] night, int[] nightGlass) {
-        this(image, frost, glass, wide, tall, light, lightGlass, night, nightGlass, light, night, FW, FH);
+        this(image, frost, glass, wide, light, lightGlass, night, nightGlass, light, night, FW, FH);
     }
 
     /** `lightBg` and `nightBg` (bw × bh): the background itself, when it isn't the frosted version. */
-    private Backdrop(Bitmap image, int[] frost, int[] glass, Bitmap wide, Bitmap tall, int[] light, int[] lightGlass,
+    private Backdrop(Bitmap image, int[] frost, int[] glass, Bitmap wide, int[] light, int[] lightGlass,
                      int[] night, int[] nightGlass, int[] lightBg, int[] nightBg, int bw, int bh) {
         this.image = image;
         this.frost = frost;
         this.glass = glass;
         this.wide = wide;
-        this.tall = tall;
         wideShader = wide == null ? null : new BitmapShader(wide, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-        tallShader = tall == null ? null : new BitmapShader(tall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         this.light = light;
         this.lightGlass = lightGlass;
         this.nightFrost = night;
@@ -81,9 +79,6 @@ final class Backdrop {
      * right, so it still reads as your photo. The glass and the drawer stay as they are.
      */
     static Backdrop make(Bitmap src, boolean forLight, boolean own) {
-        // A poster (taller than wide, like an anime cover) makes the tall card on its own: cut from the 16:9 picture it
-        // would lose most of the picture and be blurry.
-        Bitmap poster = forLight && src.getHeight() > src.getWidth() ? card(src, TALL_W, TALL_H) : null;
         // Cropped to 16:9 at the source's resolution first, then filtered down (no step over 2×). The light design shows
         // no full-screen photo, only the cards and blurs: the wide card's width is enough (a third of the pixels).
         int ow = forLight ? WIDE_W : W, oh = forLight ? Math.round(WIDE_W * 9f / 16) : H;
@@ -99,7 +94,9 @@ final class Backdrop {
         Canvas c = new Canvas(out);
         if (forLight) {
             // Light design: everything comes from the photo without scrims.
-            Bitmap wide = card(out, WIDE_W, WIDE_H), tall = poster != null ? poster : card(out, TALL_W, TALL_H);
+            // The wide card is far wider than the photo: its strip comes off the bottom (under the card's text), not
+            // half off the top.
+            Bitmap wide = card(out, WIDE_W, WIDE_H, 0);
             int[] frost = reduce(out, FW, FH, 3, 3);
             int[] light = whiten(frost.clone(), 0.82f);
             int[] glass = reduce(out, GW, GH, 2, 2);
@@ -110,10 +107,10 @@ final class Backdrop {
                 int[] sharp = reduce(out, GW, GH, 1, 1);
                 int[] lightBg = ramp(sharp.clone(), 0.82f, 0.45f, true), nightBg = ramp(sharp, 0.76f, 0.5f, false);
                 out.recycle();
-                return new Backdrop(null, frost, null, wide, tall, light, lightGlass, night, nightGlass, lightBg, nightBg, GW, GH);
+                return new Backdrop(null, frost, null, wide, light, lightGlass, night, nightGlass, lightBg, nightBg, GW, GH);
             }
             out.recycle();
-            return new Backdrop(null, frost, null, wide, tall, light, lightGlass, night, nightGlass);
+            return new Backdrop(null, frost, null, wide, light, lightGlass, night, nightGlass);
         }
 
         float boost = Math.max(0, Math.min(0.3f, (luminance(out, 0, 0.22f, 0.5f, 0.62f) - 0.22f) * 1.1f));
@@ -140,7 +137,7 @@ final class Backdrop {
 
         int[] frost = reduce(out, FW, FH, 3, 3);
         int[] glass = reduce(out, GW, GH, 2, 2);
-        return new Backdrop(gpu(out), frost, glass, null, null, null, null, null, null);
+        return new Backdrop(gpu(out), frost, glass, null, null, null, null, null);
     }
 
     /** How many times smaller the screensaver photo's frosted version is (the glass math uses the same number). */
@@ -188,8 +185,19 @@ final class Backdrop {
     }
 
     /** The center of the photo at the card's aspect ratio, filtered down to the exact size. */
-    private static Bitmap card(Bitmap full, int w, int h) {
-        Bitmap b = center(full, (float) w / h);
+    static Bitmap card(Bitmap full, int w, int h) {
+        return card(full, w, h, 0.5f);
+    }
+
+    /**
+     * The photo at the card's aspect ratio, filtered down to the exact size. Where it's taller than the card, `top`
+     * says where the cut goes: 0 keeps its top and takes the strip off the bottom, 0.5 takes half from each.
+     */
+    static Bitmap card(Bitmap full, int w, int h, float top) {
+        float ratio = (float) w / h;
+        int cw = Math.min(full.getWidth(), Math.round(full.getHeight() * ratio));
+        int ch = Math.min(full.getHeight(), Math.round(cw / ratio));
+        Bitmap b = Bitmap.createBitmap(full, (full.getWidth() - cw) / 2, Math.round((full.getHeight() - ch) * top), cw, ch);
         Bitmap out = Ui.downscale(b, w, h);
         if (b != full && b != out) b.recycle();
         return out == full ? gpu(full.copy(Bitmap.Config.ARGB_8888, false)) : gpu(out);

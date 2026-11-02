@@ -63,7 +63,7 @@ final class Jellyfin {
         p.kind = KIND;
         p.itemId = o.optString("Id");
         p.itemType = o.optString("Type");
-        p.id = p.itemId.hashCode();
+        p.id = p.itemId.hashCode() & 0x7fffffff;   // never negative: a negative id is a Plex title
         p.app = KIND;
         p.pkg = WHOLPHIN;
         p.detailed = true;
@@ -293,7 +293,7 @@ final class Jellyfin {
             p.app = p.pkg == null ? null : KIND;
             p.detailed = true;
             p.itemId = o.optString("itemId").isEmpty() ? null : o.optString("itemId");
-            p.id = o.has("id") ? o.optInt("id") : p.itemId.hashCode();
+            p.id = (o.has("id") ? o.optInt("id") : p.itemId.hashCode()) & 0x7fffffff;
             p.itemType = o.optString("itemType");
             p.title = o.optString("title");
             p.meta = o.optString("meta");

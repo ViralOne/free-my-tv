@@ -26,6 +26,9 @@ import android.view.KeyEvent;
  * hot-key receiver (partnercustomizer's GlobalKeyReceiver).
  * On Hisense TVs, the Prime Video, YouTube, Disney+, All Apps, Settings (gear) and profile buttons go to Google TV's
  * home app, which Free My TV mode turns off: without the filter they do nothing. Netflix stays with the system.
+ * On Google TV Streamer, YouTube and the custom star button go to that home app too; Netflix goes to Google's service.
+ * On the JVC G24 (Skyworth Android 11), the input shortcut's vendor receiver crashes without Google TV's content
+ * provider, and Quick Settings targets its disabled notification panel. Open the native TV menus directly.
  */
 final class RemoteKeys {
     private RemoteKeys() {}
@@ -41,13 +44,27 @@ final class RemoteKeys {
             HISENSE = is("Hisense");
     /** Philips (TP Vision): only its Prime Video button, which the TV's own GlobalKey app opens otherwise. */
     static final boolean PHILIPS = is("Philips") || is("TPV");
+    static final boolean GOOGLE_STREAMER = is("Google") && Build.MODEL.equals("Google TV Streamer");
+    static final boolean JVC_SKYWORTH = SkyworthRemote.supported(Build.MANUFACTURER, Build.BRAND,
+            Build.MODEL, Build.VERSION.SDK_INT);
+    /**
+     * Xiaomi TVs whose remote has a Home button and hands every app button to Xiaomi's receiver, which stays on
+     * (MiTV-AXSO2, Amlogic, Android TV 11 tested): only the PatchWall button (BUTTON_5) is ours, left to the TV until an
+     * app is picked. By model name, since the other buttons' codes were not checked on this remote.
+     */
+    static final boolean XIAOMI_PATCHWALL_ONLY = is("Xiaomi") && Build.MODEL.equals("MiTV-AXSO2");
     /**
      * Xiaomi TVs (models MiTV-M…; MiTV-MSSP3, MediaTek, Android TV 9 tested). Not the Mi Box or Mi TV Stick, the slowest
      * devices we run on, whose remotes have a Home button; Formovie's Xiaomi projectors have their own remote.
      */
-    static final boolean XIAOMI = is("Xiaomi") && !FORMOVIE && Build.MODEL.startsWith("MiTV-M");
+    static final boolean XIAOMI = is("Xiaomi") && !FORMOVIE && (Build.MODEL.startsWith("MiTV-M") || XIAOMI_PATCHWALL_ONLY);
     /** Brands whose Netflix button is STEM_1, a global key (MediaTek): only that button is ours. */
     static final boolean STEM_NETFLIX = VESTEL || FORMOVIE;
+    /**
+     * With a key filter on, TCL's Android 11 changes the volume twice for one press, and a held key gets stuck (#325).
+     * There the service stays off: the buttons work on our home screen, whose window gets them (BUTTON_3 never does).
+     */
+    static final boolean FILTER_SAFE = !(TCL && Build.VERSION.SDK_INT == Build.VERSION_CODES.R);
 
     /** Xiaomi's remote sends one press as a burst of separate presses: a press this soon after the last one is the same. */
     private static final long BURST_MS = 1000;
@@ -55,7 +72,14 @@ final class RemoteKeys {
     private static long lastDown;
 
     static boolean supported() {
-        return TCL || STEM_NETFLIX || KTC || SONY || XIAOMI || HISENSE || PHILIPS;
+        return TCL || STEM_NETFLIX || KTC || SONY || XIAOMI || HISENSE || GOOGLE_STREAMER || JVC_SKYWORTH || PHILIPS;
+    }
+
+    /** The key service is on only where the filter is safe, and while a button opens something (else it has no work). */
+    static boolean serviceWanted() {
+        if (!supported() || !FILTER_SAFE) return false;
+        for (int key : Prefs.KEYS) if (!Prefs.keyApp(key).isEmpty()) return true;
+        return false;
     }
 
     private static boolean is(String maker) {
@@ -69,12 +93,18 @@ final class RemoteKeys {
         int source = e.getSource();
         if ((source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
                 || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return false;
-        int keyCode = e.getKeyCode() == KEY_YOUTUBE_TCL ? Prefs.KEY_YOUTUBE : e.getKeyCode();
+        int keyCode = TCL && e.getKeyCode() == KEY_YOUTUBE_TCL ? Prefs.KEY_YOUTUBE : e.getKeyCode();
+        if (JVC_SKYWORTH) {
+            if (SkyworthRemote.settings(keyCode)) keyCode = Prefs.KEY_JVC_SETTINGS;
+            else if (SkyworthRemote.shortcut(keyCode, e.getScanCode())) keyCode = Prefs.KEY_JVC_SHORTCUT;
+            else return false;
+        }
         // Sony sends BUTTON_9 for five app buttons (BUTTON_4 for Netflix, BUTTON_8 for Google Play): only the scan code
-        // tells them apart.
+        // tells them apart. The BRAVIA VU31's remote sends BUTTON_2 and BUTTON_15 too (Prefs.sonyKey).
         if (SONY && (keyCode == KeyEvent.KEYCODE_BUTTON_4 || keyCode == KeyEvent.KEYCODE_BUTTON_8
-                || keyCode == KeyEvent.KEYCODE_BUTTON_9)) {
-            keyCode = Prefs.SONY_KEY + e.getScanCode();
+                || keyCode == KeyEvent.KEYCODE_BUTTON_9 || keyCode == KeyEvent.KEYCODE_BUTTON_2
+                || keyCode == KeyEvent.KEYCODE_BUTTON_15)) {
+            keyCode = Prefs.sonyKey(e.getScanCode());
         }
         boolean ours = false;
         for (int key : Prefs.KEYS) ours |= key == keyCode;
@@ -91,10 +121,26 @@ final class RemoteKeys {
             // watchdog handed it back. Not the settings app our launcher icon opens.
             Intent intent = pkg.equals(HomeMode.PKG) || pkg.equals(Prefs.ALL_APPS)
                     ? new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    : JVC_SKYWORTH && pkg.equals(Prefs.QUICK_SETTINGS)
+                    ? new Intent(c, QuickSettingsActivity.class)
+                    : JVC_SKYWORTH && pkg.equals(Prefs.TV_SHORTCUTS)
+                    ? new Intent(Intent.ACTION_MAIN).setClassName("com.smartdevice.dailyshortcut",
+                            "com.smartdevice.dailyshortcut.ui.MainActivity")
+                    : TCL && pkg.equals(Prefs.QUICK_PANEL)
+                    ? new Intent(c, QuickPanelActivity.class)
+                    : (JVC_SKYWORTH || TCL) && pkg.equals("com.android.tv.settings")
+                    ? new Intent(android.provider.Settings.ACTION_SETTINGS).setPackage(pkg)
                     : launchIntent(c.getPackageManager(), pkg);
             if (pkg.equals(Prefs.ALL_APPS)) intent.putExtra(HomeActivity.EXTRA_ALL_APPS, true);
             AppLog.w("remote key " + e.getKeyCode() + " -> " + pkg + (intent == null ? " (not installed)" : ""));
-            if (intent != null) c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            // Consumed even when it doesn't open: its key-up is ours too, and a key-down alone would reach the TV.
+            if (intent != null) {
+                try {
+                    c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (android.content.ActivityNotFoundException | SecurityException ex) {
+                    AppLog.w("remote target unavailable: " + pkg);
+                }
+            }
         }
         return true;
     }
