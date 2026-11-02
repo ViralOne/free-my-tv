@@ -254,6 +254,7 @@ final class Jellyfin {
     /** A request to the server, with the key in the header. Used for the images too (Recs). */
     static HttpURLConnection open(String path) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(URL_BASE + path).openConnection();
+        c.setInstanceFollowRedirects(false);   // the key must not follow a redirect (HttpURLConnection keeps custom headers across hosts)
         c.setConnectTimeout(5000);
         c.setReadTimeout(10000);
         c.setRequestProperty("Accept", "application/json");

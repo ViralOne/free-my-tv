@@ -95,6 +95,7 @@ final class Seerr {
 
     private static String send(String method, String path, String body) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(URL_BASE + path).openConnection();
+        c.setInstanceFollowRedirects(false);   // the key must not follow a redirect (HttpURLConnection keeps custom headers across hosts)
         c.setConnectTimeout(5000);
         c.setReadTimeout(20000);
         c.setRequestMethod(method);

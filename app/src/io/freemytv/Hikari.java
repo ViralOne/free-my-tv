@@ -293,6 +293,7 @@ final class Hikari {
 
     private static HttpURLConnection open(String path) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(URL_BASE + path).openConnection();
+        c.setInstanceFollowRedirects(false);   // the key must not follow a redirect (HttpURLConnection keeps custom headers across hosts)
         c.setConnectTimeout(5000);
         c.setReadTimeout(30000);    // Hikari builds the deck from several services; the first call can take a while
         c.setRequestProperty("Accept", "application/json");
