@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   deploy:
+    # The project's own site: a fork (without GitHub Pages) skips it rather than fail.
+    if: github.repository == 'simbasjungles/free-my-tv'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
