@@ -31,6 +31,11 @@ final class Jellyfin {
     private static volatile String userId, serverId, userName;
     private static volatile List<String> users = new ArrayList<>();
 
+    /** An address and a user in the build: the Continue tab is there (its cards come once the key is on the TV). */
+    static boolean addressed() {
+        return !URL_BASE.isEmpty() && !Config.JELLYFIN_USER.trim().isEmpty();
+    }
+
     static boolean configured() {
         return !URL_BASE.isEmpty() && !Config.JELLYFIN_USER.trim().isEmpty() && !key().isEmpty();
     }
@@ -85,6 +90,13 @@ final class Jellyfin {
         if (image == null) return null;
         p.backdrop = "jf-" + image[0] + "-" + image[2];
         p.image = "/Items/" + image[0] + "/Images/" + image[1] + "?tag=" + image[2] + "&maxWidth=1920&quality=90";
+        // The narrow cards and the rows: the show's poster (an episode's own Primary is a still), at the cards' size.
+        String posterId = episode ? o.optString("SeriesId") : p.itemId;
+        String posterTag = episode ? o.optString("SeriesPrimaryImageTag")
+                : o.optJSONObject("ImageTags") == null ? "" : o.optJSONObject("ImageTags").optString("Primary");
+        if (!posterId.isEmpty() && !posterTag.isEmpty()) {
+            p.posterImage = "/Items/" + posterId + "/Images/Primary?tag=" + posterTag + "&maxWidth=500&quality=90";
+        }
         StringBuilder meta = new StringBuilder();
         if (episode) {
             p.seriesId = o.optString("SeriesId");
@@ -283,7 +295,7 @@ final class Jellyfin {
                     .put("season", p.season).put("episode", p.episode).put("section", p.section == null ? "" : p.section)
                     .put("playId", p.playId == null ? "" : p.playId).put("positionMs", p.positionMs)
                     .put("banner", p.banner == null ? "" : p.banner).put("progress", p.progress)
-                    .put("synopsis", p.synopsis == null ? "" : p.synopsis));
+                    .put("synopsis", p.synopsis == null ? "" : p.synopsis).put("posterImage", p.posterImage == null ? "" : p.posterImage));
         }
         return a;
     }
@@ -305,6 +317,7 @@ final class Jellyfin {
             p.meta = o.optString("meta");
             p.backdrop = o.optString("backdrop");
             p.image = o.optString("image");
+            p.posterImage = o.optString("posterImage").isEmpty() ? null : o.optString("posterImage");
             p.seriesId = o.optString("seriesId").isEmpty() ? null : o.optString("seriesId");
             p.seasonId = o.optString("seasonId").isEmpty() ? null : o.optString("seasonId");
             p.season = o.optInt("season", -1);

@@ -31,6 +31,11 @@ final class Hikari {
     static final String WATCHING = "watching", AIRING = "airing", TRENDING = "trending";
     private static final String URL_BASE = Config.HIKARI_URL.trim();
 
+    /** An address in the build: the Anime tab is there (its cards come once the token is on the TV). */
+    static boolean addressed() {
+        return !URL_BASE.isEmpty();
+    }
+
     static boolean configured() {
         return !URL_BASE.isEmpty() && !token().isEmpty();
     }

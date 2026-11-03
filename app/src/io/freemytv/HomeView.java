@@ -126,7 +126,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private static final float L_DATE_BASE = 330, L_CLOCK_BASE = 540, L_WEATHER_BASE = 626, L_QUOTES_BASE = 694;
     private static final int L_INK = 0xFF1D1D1F, L_DIM = 0xFF6E6E73, L_FAINT = 0xFF8E8E93;
     // "Continue" (Jellyfin) and "Anime" (Hikari) only when their server is set up in config.properties.
-    private static final boolean CONTINUE = Jellyfin.configured(), ANIME = Hikari.configured();
+    private static final boolean CONTINUE = Jellyfin.addressed(), ANIME = Hikari.addressed();
     private static String[] tabs;
     private static int tabsGeneration = -1;
     private static final String[] TAB_KIND = tabList(Jellyfin.KIND, null, Hikari.KIND, "movie", "tv");
@@ -753,7 +753,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         data.addListener(this);
         recs.addListener(this);
         data.refreshIfStale();
-        recs.refreshIfStale();
+        if (again) recs.refreshIfStale(); else recs.resumed();
         Photos.importInbox(getContext(), ownReady);   // photos a computer just sent
         ImmichPhotos.syncIfDue(getContext(), ownReady);   // or a new choice from the Immich server, every 6 hours
         if (tvInputs != null) tvInputs.registerCallback(inputCallback, handler);

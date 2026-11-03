@@ -72,6 +72,7 @@ final class Recs {
         // Your own servers ("jellyfin" and "anime" kinds): the Jellyfin item to open in Wholphin (null: not in the
         // library), and the image: a path on the Jellyfin server or a full https address (Hikari's AniList covers)
         String itemId, itemType, seriesId, seasonId, image;
+        String posterImage;     // your own server's upright poster (Jellyfin's Primary; the show's for an episode)
         int season = -1, episode = -1;
         // The row the title belongs to (TRENDING, NEW, EVERYWHERE; Hikari.WATCHING...), and the episode OK plays
         // (anime you're watching; null: opens the show)
@@ -711,7 +712,8 @@ final class Recs {
 
     /** TMDB's real poster when it has one, else a cut of the title's image. */
     private static String rowPosterKey(Pick p) {
-        return p.poster != null && !p.poster.isEmpty() ? "poster" + p.poster.replace("/", "") : p.backdrop.replace("/", "");
+        return p.poster != null && !p.poster.isEmpty() ? "poster" + p.poster.replace("/", "")
+                : p.posterImage != null ? "jp" + p.posterImage.replaceAll("[^A-Za-z0-9]", "") : p.backdrop.replace("/", "");
     }
 
     private File rowPosterFile(Pick p) throws IOException {
@@ -721,6 +723,7 @@ final class Recs {
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         HttpURLConnection c = p.poster != null && !p.poster.isEmpty() ? (HttpURLConnection) new URL(IMAGES_POSTER + p.poster).openConnection()
+                : p.posterImage != null ? Jellyfin.open(p.posterImage)
                 : p.image == null ? (HttpURLConnection) new URL(IMAGES_SMALL + p.backdrop).openConnection()
                 : p.image.startsWith("https://") ? (HttpURLConnection) new URL(p.image).openConnection()
                 : Jellyfin.open(p.image.replace("maxWidth=1920", "maxWidth=780"));
@@ -863,9 +866,18 @@ final class Recs {
 
     /** With a key: fetches the list if stale or the time of day (morning/afternoon/night) changed; then the details. */
     void refreshIfStale() {
+        refreshIfStale(60_000L);
+    }
+
+    /** Home is back from another app (Wholphin, say): Continue asked again now, so it shows where you stopped. */
+    void resumed() {
+        refreshIfStale(5_000L);
+    }
+
+    private void refreshIfStale(long jellyfinEvery) {
         String user = Prefs.jellyfinUser().toLowerCase(Locale.ROOT) + "/" + Prefs.cards();
-        if (Jellyfin.configured()) refreshOwn(Jellyfin.KIND, user, 60_000L, Jellyfin::fetch);
-        if (Hikari.configured()) refreshOwn(Hikari.KIND, user, 5 * 60_000L, Hikari::fetch);
+        if (Jellyfin.configured()) refreshOwn(Jellyfin.KIND, user, jellyfinEvery, Jellyfin::fetch);
+        if (Hikari.configured()) refreshOwn(Hikari.KIND, user, 15 * 60_000L, Hikari::fetch);
         refreshLibrary();
         if (!hasKey(context) || fetching) return;
         long now = System.currentTimeMillis();
@@ -977,6 +989,7 @@ final class Recs {
                 }
                 List<Pick> before = own.get(kind);
                 own.put(kind, list);
+                for (Pick pick : list) ownPoster(pick);
                 cache.edit().putString(kind, Jellyfin.save(list).toString()).apply();
                 if (before == null || !sameList(list, before)) notifyListeners();
             } catch (Exception e) {
@@ -991,7 +1004,7 @@ final class Recs {
         if (a.size() != b.size()) return false;
         for (int i = 0; i < a.size(); i++) {
             if (!key(a.get(i)).equals(key(b.get(i))) || !a.get(i).meta.equals(b.get(i).meta)
-                    || !a.get(i).backdrop.equals(b.get(i).backdrop)) return false;
+                    || !a.get(i).backdrop.equals(b.get(i).backdrop) || a.get(i).progress != b.get(i).progress) return false;
         }
         return true;
     }
@@ -1770,8 +1783,16 @@ final class Recs {
     private void download(Pick p) throws IOException {
         File f = imageFile(p);
         // Your own servers' pictures: a Jellyfin path, or a full https address (Hikari's AniList covers).
-        if (!f.exists() && p.image != null) {
-            fetchFile(f, p.image.startsWith("https://") ? (HttpURLConnection) new URL(p.image).openConnection() : Jellyfin.open(p.image));
+        if (p.image != null) {
+            if (!f.exists()) fetchFile(f, p.image.startsWith("https://") ? (HttpURLConnection) new URL(p.image).openConnection() : Jellyfin.open(p.image));
+            File own = ownPosterFile(p);
+            if (own != null && !own.exists()) {
+                try {
+                    fetchFile(own, Jellyfin.open(p.posterImage));
+                } catch (IOException e) {
+                    AppLog.w("poster: " + e.getMessage());
+                }
+            }
             return;
         }
         if (!f.exists()) fetchFile(f, p.id < 0
@@ -1786,6 +1807,32 @@ final class Recs {
         } catch (IOException e) {
             AppLog.w("poster: " + e.getMessage());
         }
+    }
+
+    /**
+     * A card built before its Jellyfin poster came (from the saved list at start) gets it now, on the pictures' queue:
+     * the narrow card then shows the poster, not the wide picture cut down.
+     */
+    private void ownPoster(Pick p) {
+        File f = ownPosterFile(p);
+        if (f == null || !f.exists() || p.backdrop == null) return;
+        synchronized (images) {
+            if (!images.containsKey(p.backdrop) || posters.containsKey(p.backdrop)) return;
+        }
+        imageIo.execute(() -> {
+            Poster poster = loadPoster(p);
+            if (poster == null) return;
+            synchronized (images) {
+                if (!images.containsKey(p.backdrop)) return;
+                posters.put(p.backdrop, poster);
+            }
+            notifyListeners();
+        });
+    }
+
+    /** Jellyfin's poster for one of your own titles, or null (none, or not one of yours). */
+    private File ownPosterFile(Pick p) {
+        return p.posterImage == null ? null : new File(new File(context.getCacheDir(), "recs"), "jp" + p.posterImage.replaceAll("[^A-Za-z0-9]", ""));
     }
 
     private File posterFile(Pick p) {
@@ -1870,6 +1917,8 @@ final class Recs {
     private Poster loadPoster(Pick p) {
         File f = posterFile(p);
         // Your own servers' titles have no TMDB poster: an upright cover (Hikari's AniList covers) is one already.
+        File jellyfin = ownPosterFile(p);
+        if ((f == null || !f.exists()) && jellyfin != null && jellyfin.exists()) f = jellyfin;
         boolean own = (f == null || !f.exists()) && p.image != null;
         if (own) f = imageFile(p);
         if (f == null || !f.exists()) return null;
